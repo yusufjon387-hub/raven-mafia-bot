@@ -117,7 +117,7 @@ function registerEconomyCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('💎')} <b>VIP OBUNA</b>\n\nHolatingiz: ${isVip(u) ? `${pe('🟢')} Faol` : `${pe('🔴')} Faol emas`}\n\nVIP olish uchun @${esc(getData().settings.ownerUsername || 'MedovPro')} ga murojaat qiling.`
+      `${pe('💎')} <b>VIP OBUNA</b>\n\nHolatingiz: ${isVip(u) ? `${pe('🟢')} Faol` : `${pe('🔴')} Faol emas`}\n\nVIP olish uchun @${esc(getData().settings.ownerUsername || 'usz_orginal')} ga murojaat qiling.`
     );
   });
 

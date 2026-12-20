@@ -109,7 +109,7 @@ const ACTION_META = {
 
 function startMenuKeyboard(botUsername) {
   const data = getData();
-  const ownerUser = (data.settings.ownerUsername || 'MedovPro').replace(/^@/, '');
+  const ownerUser = (data.settings.ownerUsername || 'usz_orginal').replace(/^@/, '');
   const newsUrl = data.settings.newsChannel || 'https://t.me/RavenMafiaNews';
   const webAppUrl = data.settings.webAppUrl || 'https://suga.app/app';
 
@@ -687,7 +687,7 @@ module.exports = function registerCommands(bot) {
   // Start menu callbacks
   bot.callbackQuery('raven_pro', async (ctx) => {
     await answerCb(ctx);
-    const owner = (getData().settings.ownerUsername || 'MedovPro').replace(/^@/, '');
+    const owner = (getData().settings.ownerUsername || 'usz_orginal').replace(/^@/, '');
     await sendHtml(
       ctx.api,
       ctx.chat.id,
