@@ -1,0 +1,13 @@
+{
+  "name": "raven-mafia-bot",
+  "version": "1.0.0",
+  "description": "Raven Mafia Telegram Game",
+  "main": "src/index.js",
+  "scripts": {
+    "start": "node src/index.js"
+  },
+  "dependencies": {
+    "grammy": "^1.38.3",
+    "dotenv": "^16.4.7"
+  }
+}

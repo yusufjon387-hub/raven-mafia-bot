@@ -1,0 +1,120 @@
+{
+  "games": {},
+  "users": {},
+  "stats": {},
+  "groups": {},
+  "giveaways": {},
+  "promos": {},
+  "admins": [],
+  "channels": [],
+  "shop": {
+    "protection": {
+      "name": "Himoya",
+      "emoji": "🥷",
+      "currency": "dollars",
+      "price": 250,
+      "enabled": true,
+      "desc": "Tungi hujumdan 1 marta himoyalaydi"
+    },
+    "bulletproof": {
+      "name": "Qotildan himoya",
+      "emoji": "💣",
+      "currency": "dollars",
+      "price": 350,
+      "enabled": true,
+      "desc": "Qotil va mafiya o‘qidan asraydi"
+    },
+    "voteProtection": {
+      "name": "Ovozdan himoya",
+      "emoji": "📜",
+      "currency": "dollars",
+      "price": 300,
+      "enabled": true,
+      "desc": "Kunduzgi osish ovozidan qutqaradi"
+    },
+    "voiceProtection": {
+      "name": "Ovoz berishdan himoya",
+      "emoji": "🔒",
+      "currency": "dollars",
+      "price": 200,
+      "enabled": true,
+      "desc": "Ovoz blokidan himoya"
+    },
+    "weapon": {
+      "name": "Miltiq",
+      "emoji": "🏹",
+      "currency": "diamonds",
+      "price": 15,
+      "enabled": true,
+      "desc": "Kuchli hujum quroli"
+    },
+    "mask": {
+      "name": "Maska",
+      "emoji": "🎭",
+      "currency": "diamonds",
+      "price": 10,
+      "enabled": true,
+      "desc": "Komissar tekshiruvida tinch aholi bo‘lib ko‘rinish"
+    },
+    "fakeDocument": {
+      "name": "Soxta hujjat",
+      "emoji": "📋",
+      "currency": "dollars",
+      "price": 400,
+      "enabled": true,
+      "desc": "Rol tekshiruvini chalg‘itadi"
+    },
+    "verbena": {
+      "name": "Verbena giyohi",
+      "emoji": "✨",
+      "currency": "dollars",
+      "price": 300,
+      "enabled": true,
+      "desc": "Vampir tishlashidan himoya"
+    },
+    "ironShield": {
+      "name": "Temir qalqon",
+      "emoji": "⚔️",
+      "currency": "diamonds",
+      "price": 20,
+      "enabled": true,
+      "desc": "Har qanday tungi hujumga qarshi qalqon"
+    },
+    "stroker": {
+      "name": "Stroker",
+      "emoji": "⚡",
+      "currency": "diamonds",
+      "price": 25,
+      "enabled": true,
+      "desc": "Maxsus tezkor ustunlik belgisi"
+    }
+  },
+  "videos": {
+    "start": "",
+    "night": "",
+    "day": "",
+    "win": ""
+  },
+  "ads": {
+    "enabled": false,
+    "text": "",
+    "url": ""
+  },
+  "emojis": {},
+  "disabledRoles": [],
+  "settings": {
+    "maintenance": false,
+    "webAppUrl": "https://suga.app/app",
+    "newsChannel": "https://t.me/RavenMafiaNews",
+    "ownerUsername": "MedovPro",
+    "minPlayers": 4,
+    "defaultRegSec": 90,
+    "defaultNightSec": 45,
+    "defaultDaySec": 45,
+    "defaultVoteSec": 35,
+    "weeklyPrizeDiamonds": 50,
+    "winRewardDollars": 150,
+    "winRewardCoins": 25,
+    "playRewardDollars": 40
+  }
+}
