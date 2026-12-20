@@ -76,7 +76,10 @@ function renderWebAppHtml() {
 }
 
 function startServer(bot) {
-  const handleWebhook = bot ? webhookCallback(bot, 'http', { secretToken: config.webhookSecret }) : null;
+  const handleWebhook =
+    bot && config.webhookUrl
+      ? webhookCallback(bot, 'http', { secretToken: config.webhookSecret })
+      : null;
 
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
