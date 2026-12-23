@@ -20,7 +20,7 @@ const ITEM_META = {
 const pendingPara = new Map();
 const luckyPots = new Map();
 
-function buildProfileMessage(ctx, u) {
+function buildProfileMessage(ctx, u, brand) {
   const data = getData();
   const inv = u.inventory || {};
   const stats = data.stats[String(u.id)] || {};
@@ -45,7 +45,7 @@ function buildProfileMessage(ctx, u) {
     .add(webBtn('Web ilova', data.settings.webAppUrl || 'https://suga.app/app', '🌐'));
 
   const text =
-    `${pe('🖤')} <b>RAVEN MAFIA — PROFIL</b>\n\n` +
+    `${pe(brand.emoji)} <b>${esc(brand.upper)} — PROFIL</b>\n\n` +
     `${pe('🏷')} <b>ID:</b> <code>${u.id}</code>\n` +
     `${pe('👤')} <b>Ism:</b> ${esc(u.name)}${isVip(u) ? ` ${pe('👑')}` : ''}\n` +
     `${pe('🔗')} <b>Username:</b> ${u.username ? '@' + esc(u.username) : 'Mavjud emas'}\n` +
@@ -72,11 +72,12 @@ function buildShopMarkup() {
   return kb;
 }
 
-function registerEconomyCommands(bot) {
+function registerEconomyCommands(bot, brand = { key: 'raven', title: 'Raven Mafia', upper: 'RAVEN MAFIA', emoji: '🖤' }) {
+  const G = E.scope(brand.key);
   // /profile
   const sendProfile = async (ctx) => {
     const u = ensureUser(ctx.from);
-    const { text, kb } = buildProfileMessage(ctx, u);
+    const { text, kb } = buildProfileMessage(ctx, u, brand);
     await sendHtml(ctx.api, ctx.chat.id, text, { reply_markup: kb });
   };
 
@@ -134,7 +135,7 @@ function registerEconomyCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('🎁')} <b>RAVEN DO‘KONI</b>\n\nSizning balansingiz: <b>${fmtNum(u.dollars)}</b> ${pe('💸')} | <b>${fmtNum(u.diamonds)}</b> ${pe('💎')} | <b>${fmtNum(u.coins)}</b> ${pe('🪙')}\n\nSotib olish uchun tovarni tanlang:`,
+      `${pe('🎁')} <b>${esc(brand.upper)} DO‘KONI</b>\n\nSizning balansingiz: <b>${fmtNum(u.dollars)}</b> ${pe('💸')} | <b>${fmtNum(u.diamonds)}</b> ${pe('💎')} | <b>${fmtNum(u.coins)}</b> ${pe('🪙')}\n\nSotib olish uchun tovarni tanlang:`,
       { reply_markup: buildShopMarkup() }
     );
   });
@@ -145,7 +146,7 @@ function registerEconomyCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('🎁')} <b>RAVEN DO‘KONI</b>\n\nBalans: <b>${fmtNum(u.dollars)}</b> ${pe('💸')} | <b>${fmtNum(u.diamonds)}</b> ${pe('💎')} | <b>${fmtNum(u.coins)}</b> ${pe('🪙')}`,
+      `${pe('🎁')} <b>${esc(brand.upper)} DO‘KONI</b>\n\nBalans: <b>${fmtNum(u.dollars)}</b> ${pe('💸')} | <b>${fmtNum(u.diamonds)}</b> ${pe('💎')} | <b>${fmtNum(u.coins)}</b> ${pe('🪙')}`,
       { reply_markup: buildShopMarkup() }
     );
   });
@@ -266,7 +267,7 @@ function registerEconomyCommands(bot) {
   // /psend (o'yinchilarga olmos tarqatish)
   bot.command('psend', async (ctx) => {
     if (ctx.chat.type === 'private') return sendHtml(ctx.api, ctx.chat.id, `${pe('❓')} Guruhda ishlating.`);
-    const g = E.getGame(ctx.chat.id);
+    const g = G.getGame(ctx.chat.id);
     if (!g || !Object.keys(g.players).length) return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Guruhda faol o‘yin o‘yinchilari yo‘q.`);
     const perPlayer = Number(String(ctx.match || '').trim() || 1);
     const players = Object.values(g.players);
@@ -290,13 +291,14 @@ function registerEconomyCommands(bot) {
     const stake = Number(String(ctx.match || '').trim() || 50);
     if (!Number.isInteger(stake) || stake <= 0) return sendHtml(ctx.api, ctx.chat.id, `${pe('💸')} Foydalanish: <code>/change 50</code>`);
     const cid = String(ctx.chat.id);
-    if (luckyPots.has(cid)) return sendHtml(ctx.api, ctx.chat.id, `${pe('🎯')} Hozir faol omad o‘yini ketmoqda!`);
+    const potKey = `${brand.key}:${cid}`;
+    if (luckyPots.has(potKey)) return sendHtml(ctx.api, ctx.chat.id, `${pe('🎯')} Hozir faol omad o‘yini ketmoqda!`);
     const u = ensureUser(ctx.from);
     if ((u.dollars || 0) < stake) return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Dollar yetarli emas.`);
     u.dollars -= stake;
     save();
     const pot = { stake, bank: stake, players: [{ id: u.id, name: u.name }], timer: null };
-    luckyPots.set(cid, pot);
+    luckyPots.set(potKey, pot);
     const kb = new InlineKeyboard()
       .add(btn(`Qo‘shilish (${stake} $)`, `lucky_join:${cid}`, '🎯', 'success'))
       .add(btn('O‘ynash!', `lucky_draw:${cid}`, '🚀', 'primary'));
@@ -307,9 +309,9 @@ function registerEconomyCommands(bot) {
       { reply_markup: kb }
     );
     pot.timer = setTimeout(async () => {
-      const p = luckyPots.get(cid);
+      const p = luckyPots.get(potKey);
       if (!p) return;
-      luckyPots.delete(cid);
+      luckyPots.delete(potKey);
       const win = p.players[Math.floor(Math.random() * p.players.length)];
       const wu = getData().users[String(win.id)];
       if (wu) {
@@ -323,7 +325,7 @@ function registerEconomyCommands(bot) {
 
   bot.callbackQuery(/^lucky_join:(-?\d+)$/, async (ctx) => {
     const cid = ctx.match[1];
-    const pot = luckyPots.get(cid);
+    const pot = luckyPots.get(`${brand.key}:${cid}`);
     if (!pot) return answerCb(ctx, 'O‘yin yakunlangan.', true);
     if (pot.players.some((p) => p.id === ctx.from.id)) return answerCb(ctx, 'Siz allaqachon qo‘shilgansiz.');
     const u = ensureUser(ctx.from);
@@ -337,11 +339,12 @@ function registerEconomyCommands(bot) {
 
   bot.callbackQuery(/^lucky_draw:(-?\d+)$/, async (ctx) => {
     const cid = ctx.match[1];
-    const pot = luckyPots.get(cid);
+    const potKey = `${brand.key}:${cid}`;
+    const pot = luckyPots.get(potKey);
     if (!pot) return answerCb(ctx, 'O‘yin yakunlangan.', true);
     if (pot.players[0]?.id !== ctx.from.id && !isAdmin(ctx.from.id)) return answerCb(ctx, 'Faqat boshlagan tugatadi.', true);
     clearTimeout(pot.timer);
-    luckyPots.delete(cid);
+    luckyPots.delete(potKey);
     const win = pot.players[Math.floor(Math.random() * pot.players.length)];
     const wu = getData().users[String(win.id)];
     if (wu) {

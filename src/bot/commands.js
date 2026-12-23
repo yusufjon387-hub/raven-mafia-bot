@@ -129,7 +129,12 @@ function startMenuKeyboard(botUsername) {
     .add(btn('Do‘kon', 'open_shop', '🎁'));
 }
 
-module.exports = function registerCommands(bot) {
+module.exports = function registerCommands(
+  bot,
+  brand = { key: 'raven', title: 'Raven Mafia', upper: 'RAVEN MAFIA', emoji: '🖤' },
+  botRegistry = null
+) {
+  const G = E.scope(brand.key);
   // Global lightweight guard middleware (anti-ban, maintenance, tracking)
   bot.use(async (ctx, next) => {
     if (ctx.from && !ctx.from.is_bot) {
@@ -154,7 +159,7 @@ module.exports = function registerCommands(bot) {
   });
 
   async function refreshLobby(chatId) {
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'waiting' || !g.lobbyMsgId) return;
     await editHtml(bot.api, chatId, g.lobbyMsgId, lobbyText(g), {
       reply_markup: lobbyKeyboard(bot.botInfo.username, chatId),
@@ -162,15 +167,15 @@ module.exports = function registerCommands(bot) {
   }
 
   async function startGameFlow(chatId, actorCtx = null) {
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'waiting') return false;
     const data = getData();
     const minPlayers = data.groups[String(chatId)]?.settings?.minPlayers || data.settings.minPlayers || 4;
     const count = Object.keys(g.players).length;
 
     if (count < minPlayers) {
-      E.finish(chatId);
-      clearLobbyEdit(chatId);
+      G.finish(chatId);
+      clearLobbyEdit(chatId, brand.key);
       await sendHtml(
         bot.api,
         chatId,
@@ -179,10 +184,10 @@ module.exports = function registerCommands(bot) {
       return false;
     }
 
-    if (!E.startGame(chatId)) return false;
-    clearLobbyEdit(chatId);
+    if (!G.startGame(chatId)) return false;
+    clearLobbyEdit(chatId, brand.key);
 
-    const alivePlayers = E.alive(g);
+    const alivePlayers = G.alive(g);
     const failed = [];
     await runConcurrent(alivePlayers, 15, async (p) => {
       const r = getRole(p.role);
@@ -197,7 +202,7 @@ module.exports = function registerCommands(bot) {
     });
 
     if (failed.length) {
-      E.finish(chatId);
+      G.finish(chatId);
       await sendHtml(
         bot.api,
         chatId,
@@ -216,13 +221,13 @@ module.exports = function registerCommands(bot) {
   }
 
   async function beginNight(chatId) {
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'night') return;
     const token = g.phaseToken;
     const data = getData();
     const nightSec = data.groups[String(chatId)]?.settings?.nightSec || data.settings.defaultNightSec || 45;
 
-    const dmTargets = E.alive(g).filter((p) => ROLE_ACTIONS[p.role]);
+    const dmTargets = G.alive(g).filter((p) => ROLE_ACTIONS[p.role]);
     await runConcurrent(dmTargets, 15, async (p) => {
       const modes = ROLE_ACTIONS[p.role];
       const kb = new InlineKeyboard();
@@ -244,10 +249,10 @@ module.exports = function registerCommands(bot) {
       `${pe('🌙')} <b>${g.day}-tun boshlandi!</b>\nShahar uyquga ketdi... Faol rollar o‘z tanlovini qilmoqda (${nightSec}s).`
     );
 
-    E.setTimer(
+    G.setTimer(
       chatId,
       () => {
-        const cur = E.getGame(chatId);
+        const cur = G.getGame(chatId);
         if (cur && cur.status === 'night' && cur.phaseToken === token) endNight(chatId);
       },
       nightSec * 1000
@@ -255,9 +260,9 @@ module.exports = function registerCommands(bot) {
   }
 
   async function endNight(chatId) {
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'night') return;
-    const result = E.resolveNight(chatId);
+    const result = G.resolveNight(chatId);
     if (!result) return;
 
     await runConcurrent(result.events, 15, async (ev) => {
@@ -289,10 +294,10 @@ module.exports = function registerCommands(bot) {
       { reply_markup: kb }
     );
 
-    E.setTimer(
+    G.setTimer(
       chatId,
       () => {
-        const cur = E.getGame(chatId);
+        const cur = G.getGame(chatId);
         if (cur && cur.status === 'day' && cur.phaseToken === token) endDay(chatId);
       },
       daySec * 1000
@@ -300,9 +305,9 @@ module.exports = function registerCommands(bot) {
   }
 
   async function endDay(chatId) {
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'day') return;
-    const result = E.resolveVote(chatId);
+    const result = G.resolveVote(chatId);
     if (!result) return;
 
     if (result.savedByItem) {
@@ -326,14 +331,14 @@ module.exports = function registerCommands(bot) {
       return;
     }
 
-    const next = E.beginNextNight(chatId);
+    const next = G.beginNextNight(chatId);
     if (typeof next === 'string' && next !== 'swapped') {
       await announceWinner(chatId, g, next);
       return;
     }
     if (next === 'swapped') {
       await sendHtml(bot.api, chatId, `${pe('🔁')} <b>Almashuvchi rollar!</b> O‘yinchilar rollari yangilandi!`);
-      await runConcurrent(E.alive(g), 15, async (p) => {
+      await runConcurrent(G.alive(g), 15, async (p) => {
         const r = getRole(p.role);
         await sendHtml(bot.api, p.id, `${pe('🔁')} Yangi rolingiz: ${pe(r.emoji)} <b>${esc(r.name)}</b>`);
       });
@@ -342,8 +347,8 @@ module.exports = function registerCommands(bot) {
   }
 
   async function announceWinner(chatId, g, winner) {
-    E.finish(chatId);
-    E.rewardGameEnd(g, winner);
+    G.finish(chatId);
+    G.rewardGameEnd(g, winner);
     const data = getData();
     const summary = Object.values(g.players)
       .map((p) => {
@@ -371,7 +376,7 @@ module.exports = function registerCommands(bot) {
 
     if (payload.startsWith('join_')) {
       const cid = Number(payload.slice(5));
-      const res = E.joinGame(cid, ctx.from);
+      const res = G.joinGame(cid, ctx.from);
       const messages = {
         no_game: `${pe('🛑')} O‘yin topilmadi yoki ro‘yxatga olish yopilgan.`,
         joined: `${pe('✨')} Siz allaqachon bu o‘yinga qo‘shilgansiz.`,
@@ -379,7 +384,7 @@ module.exports = function registerCommands(bot) {
       };
       let backMarkup;
       try {
-        const g = E.getGame(cid);
+        const g = G.getGame(cid);
         const grp = getData().groups[String(cid)];
         const url = grp?.username
           ? `https://t.me/${grp.username}${g?.lobbyMsgId ? '/' + g.lobbyMsgId : ''}`
@@ -389,7 +394,7 @@ module.exports = function registerCommands(bot) {
 
       await sendHtml(ctx.api, ctx.chat.id, messages[res] || messages.no_game, backMarkup ? { reply_markup: backMarkup } : {});
       if (res === 'success') {
-        scheduleLobbyEdit(bot.api, cid, () => refreshLobby(cid), 600);
+        scheduleLobbyEdit(bot.api, cid, () => refreshLobby(cid), 600, brand.key);
       }
       return;
     }
@@ -402,7 +407,7 @@ module.exports = function registerCommands(bot) {
     }
 
     if (ctx.chat.type !== 'private') {
-      const g = E.getGame(ctx.chat.id);
+      const g = G.getGame(ctx.chat.id);
       if (g && g.status === 'waiting') {
         const canStart = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
         if (!canStart) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki admin boshlashi mumkin.`);
@@ -436,8 +441,8 @@ module.exports = function registerCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('👋')} <b>Salom! Raven Mafia olamiga xush kelibsan!</b>\n` +
-        `Men ${pe('🖤')} <b>RAVEN MAFIA</b> botining rasmiy yordamchisiman.\n\n` +
+      `${pe('👋')} <b>Salom! ${esc(brand.title)} olamiga xush kelibsan!</b>\n` +
+        `Men ${pe(brand.emoji)} <b>${esc(brand.upper)}</b> botining rasmiy yordamchisiman.\n\n` +
         `${pe('✨')} <b>Bu oddiy o‘yin emas — sirli jamoalar va hayajonli tunlar!</b>\n` +
         `O‘yinga kir, rolingni ol, g‘alaba qozon! ${pe('🎯')}\n\n` +
         `${pe('🎭')} <b>Seni roling kutmoqda...</b>`,
@@ -462,7 +467,7 @@ module.exports = function registerCommands(bot) {
     if (ctx.chat.type === 'private') {
       return sendHtml(ctx.api, ctx.chat.id, `${pe('❓')} O‘yinni guruhda yarating!`);
     }
-    const res = E.createGame(ctx.chat, ctx.from, mode);
+    const res = G.createGame(ctx.chat, ctx.from, mode);
     if (!res.ok) {
       const g = res.game;
       if (g.status === 'waiting') {
@@ -472,7 +477,7 @@ module.exports = function registerCommands(bot) {
         const m = await sendHtml(ctx.api, ctx.chat.id, lobbyText(g), {
           reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id),
         });
-        if (m) E.setLobbyMsg(ctx.chat.id, m.message_id);
+        if (m) G.setLobbyMsg(ctx.chat.id, m.message_id);
         return;
       }
       return sendHtml(ctx.api, ctx.chat.id, `${pe('🎯')} Guruhda faol o‘yin ketmoqda! To‘xtatish uchun /stop bosing.`);
@@ -483,7 +488,7 @@ module.exports = function registerCommands(bot) {
       reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id),
     });
     if (m) {
-      E.setLobbyMsg(ctx.chat.id, m.message_id);
+      G.setLobbyMsg(ctx.chat.id, m.message_id);
       const grp = getData().groups[String(ctx.chat.id)];
       if (grp?.settings?.pinLobby !== false) {
         try { await ctx.api.pinChatMessage(ctx.chat.id, m.message_id, { disable_notification: true }); } catch {}
@@ -491,7 +496,7 @@ module.exports = function registerCommands(bot) {
     }
 
     const regMs = Math.max(15000, (g.regEndsAt || Date.now() + 90000) - Date.now());
-    E.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), regMs);
+    G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), regMs);
   }
 
   bot.command(['game', 'mafia'], (ctx) => handleCreateGame(ctx, 'classic'));
@@ -506,7 +511,7 @@ module.exports = function registerCommands(bot) {
 
   bot.callbackQuery(/^start_game_btn:(-?\d+)$/, async (ctx) => {
     const cid = Number(ctx.match[1]);
-    const g = E.getGame(cid);
+    const g = G.getGame(cid);
     if (!g || g.status !== 'waiting') return answerCb(ctx, 'O‘yin topilmadi.', true);
     const can = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, cid, ctx.from.id));
     if (!can) return answerCb(ctx, 'Faqat tashkilotchi yoki admin boshlashi mumkin!', true);
@@ -516,51 +521,51 @@ module.exports = function registerCommands(bot) {
 
   bot.callbackQuery(/^leave_game:(-?\d+)$/, async (ctx) => {
     const cid = Number(ctx.match[1]);
-    const ok = E.leaveGame(cid, ctx.from.id);
+    const ok = G.leaveGame(cid, ctx.from.id);
     await answerCb(ctx, ok ? 'O‘yindan chiqdingiz.' : 'Chiqib bo‘lmadi.');
-    if (ok) scheduleLobbyEdit(bot.api, cid, () => refreshLobby(cid), 500);
+    if (ok) scheduleLobbyEdit(bot.api, cid, () => refreshLobby(cid), 500, brand.key);
   });
 
   bot.command('join', async (ctx) => {
-    const r = E.joinGame(ctx.chat.id, ctx.from);
+    const r = G.joinGame(ctx.chat.id, ctx.from);
     const msgs = {
       no_game: `${pe('🛑')} Faol ro‘yxat topilmadi.`,
       joined: `${pe('✨')} Siz allaqachon ro‘yxatdasiz.`,
       success: `${pe('✅')} O‘yinga qo‘shildingiz!`,
     };
     await sendHtml(ctx.api, ctx.chat.id, msgs[r] || msgs.no_game);
-    if (r === 'success') scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 500);
+    if (r === 'success') scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 500, brand.key);
   });
 
   bot.command('leave', async (ctx) => {
-    const ok = E.leaveGame(ctx.chat.id, ctx.from.id);
+    const ok = G.leaveGame(ctx.chat.id, ctx.from.id);
     await sendHtml(ctx.api, ctx.chat.id, ok ? `${pe('🚪')} O‘yindan chiqdingiz.` : `${pe('😕')} Siz ro‘yxatda emassiz.`);
-    if (ok) scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 500);
+    if (ok) scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 500, brand.key);
   });
 
   bot.command('extend', async (ctx) => {
-    const g = E.getGame(ctx.chat.id);
+    const g = G.getGame(ctx.chat.id);
     if (!g || g.status !== 'waiting') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Faol ro‘yxat topilmadi.`);
     const addSec = Math.min(120, Math.max(15, Number(String(ctx.match || '').trim() || 30)));
-    const newEnd = E.extendRegistration(ctx.chat.id, addSec);
+    const newEnd = G.extendRegistration(ctx.chat.id, addSec);
     if (newEnd) {
-      E.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), Math.max(5000, newEnd - Date.now()));
-      scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 200);
+      G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), Math.max(5000, newEnd - Date.now()));
+      scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 200, brand.key);
       await sendHtml(ctx.api, ctx.chat.id, `${pe('📅')} Ro‘yxat vaqti <b>+${addSec} soniya</b>ga uzaytirildi!`);
     }
   });
 
   bot.command('players', async (ctx) => {
-    const g = E.getGame(ctx.chat.id);
+    const g = G.getGame(ctx.chat.id);
     if (!g) return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} O‘yin topilmadi.`);
     const lines = Object.values(g.players).map(
-      (p, i) => `${i + 1}. ${esc(E.displayName(g, p))} ${p.alive ? pe('🟢') : pe('💣')}`
+      (p, i) => `${i + 1}. ${esc(G.displayName(g, p))} ${p.alive ? pe('🟢') : pe('💣')}`
     );
     await sendHtml(ctx.api, ctx.chat.id, `${pe('👥')} <b>O‘YINCHILAR (${lines.length})</b>\n\n${lines.join('\n')}`);
   });
 
   bot.command('startgame', async (ctx) => {
-    const g = E.getGame(ctx.chat.id);
+    const g = G.getGame(ctx.chat.id);
     if (!g || g.status !== 'waiting') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Kutilayotgan o‘yin yo‘q.`);
     const can = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
     if (!can) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki guruh admini boshlaydi.`);
@@ -568,12 +573,12 @@ module.exports = function registerCommands(bot) {
   });
 
   bot.command(['stop', 'endgame'], async (ctx) => {
-    const g = E.getGame(ctx.chat.id);
+    const g = G.getGame(ctx.chat.id);
     if (!g || g.status === 'finished') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Faol o‘yin topilmadi.`);
     const can = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
     if (!can) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki admin to‘xtata oladi.`);
-    E.finish(ctx.chat.id);
-    clearLobbyEdit(ctx.chat.id);
+    G.finish(ctx.chat.id);
+    clearLobbyEdit(ctx.chat.id, brand.key);
     await sendHtml(ctx.api, ctx.chat.id, `${pe('🏁')} O‘yin to‘xtatildi.`);
   });
 
@@ -581,7 +586,7 @@ module.exports = function registerCommands(bot) {
   bot.callbackQuery(/^pick:(-?\d+):(kill|observe|heal|protect|poison|bite)$/, async (ctx) => {
     const chatId = Number(ctx.match[1]);
     const mode = ctx.match[2];
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     const p = g?.players[String(ctx.from.id)];
     if (!p || !p.alive || g.status !== 'night') return answerCb(ctx, 'Harakat mavjud emas.', true);
     if (!ROLE_ACTIONS[p.role]?.includes(mode)) return answerCb(ctx, 'Bu harakat sizga tegishli emas.', true);
@@ -596,12 +601,12 @@ module.exports = function registerCommands(bot) {
     const mode = ctx.match[1];
     const chatId = Number(ctx.match[2]);
     const targetId = Number(ctx.match[3]);
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     const p = g?.players[String(ctx.from.id)];
     if (!p || !p.alive) return answerCb(ctx, 'O‘yinchi topilmadi.', true);
     if (!ROLE_ACTIONS[p.role]?.includes(mode)) return answerCb(ctx, 'Ruxsat yo‘q.', true);
 
-    const res = E.action(chatId, p.id, targetId, mode);
+    const res = G.action(chatId, p.id, targetId, mode);
     const msgMap = {
       ok: 'Harakat qabul qilindi ✅',
       phase: 'Tun tugagan.',
@@ -625,7 +630,7 @@ module.exports = function registerCommands(bot) {
 
   bot.callbackQuery(/^show_vote:(-?\d+)$/, async (ctx) => {
     const chatId = Number(ctx.match[1]);
-    const g = E.getGame(chatId);
+    const g = G.getGame(chatId);
     if (!g || g.status !== 'day') return answerCb(ctx, 'Ovoz berish vaqti emas.', true);
     const p = g.players[String(ctx.from.id)];
     if (!p || !p.alive) return answerCb(ctx, 'Faqat tirik o‘yinchilar ovoz berishi mumkin.', true);
@@ -638,16 +643,16 @@ module.exports = function registerCommands(bot) {
   bot.callbackQuery(/^vote:(-?\d+):(\d+)$/, async (ctx) => {
     const chatId = Number(ctx.match[1]);
     const targetId = Number(ctx.match[2]);
-    const r = E.vote(chatId, ctx.from.id, targetId);
+    const r = G.vote(chatId, ctx.from.id, targetId);
     await answerCb(ctx, r === 'ok' ? 'Ovozingiz qabul qilindi ✅' : 'Ovoz berib bo‘lmadi.', r !== 'ok');
     if (r === 'ok') {
-      const g = E.getGame(chatId);
+      const g = G.getGame(chatId);
       const t = g?.players[String(targetId)];
       await editHtml(
         ctx,
         ctx.chat.id,
         ctx.callbackQuery.message.message_id,
-        `${pe('✅')} Siz <b>${esc(t ? E.displayName(g, t) : targetId)}</b> ga ovoz berdingiz.`
+        `${pe('✅')} Siz <b>${esc(t ? G.displayName(g, t) : targetId)}</b> ga ovoz berdingiz.`
       );
     }
   });
@@ -656,7 +661,7 @@ module.exports = function registerCommands(bot) {
   function buildRolesPage(team = 'all') {
     const list = team === 'all' ? ROLES : ROLES.filter((r) => r.team === team);
     const text =
-      `${pe('🎭')} <b>RAVEN MAFIA — ROLLAR (${list.length} ta)</b>\n\n` +
+      `${pe('🎭')} <b>${esc(brand.upper)} — ROLLAR (${list.length} ta)</b>\n\n` +
       list.map((r) => `${pe(r.emoji)} <b>${esc(r.name)}</b> — ${esc(r.desc)}`).join('\n');
     const kb = new InlineKeyboard()
       .add(btn('Barchasi', 'roles_tab:all', '🎭'))
@@ -691,7 +696,7 @@ module.exports = function registerCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('👑')} <b>RAVEN PRO GURUH</b>\n\n` +
+      `${pe('👑')} <b>${esc(brand.upper)} PRO GURUH</b>\n\n` +
         `${pe('✨')} Guruhingiz uchun maxsus imkoniyatlar:\n` +
         `• Kengaytirilgan o‘yin sozlamalari\n` +
         `• Reklamasiz o‘yinlar\n` +
@@ -846,7 +851,7 @@ module.exports = function registerCommands(bot) {
     await sendHtml(
       ctx.api,
       ctx.chat.id,
-      `${pe('📜')} <b>RAVEN MAFIA BUYRUQLARI</b>\n\n` +
+      `${pe('📜')} <b>${esc(brand.upper)} BUYRUQLARI</b>\n\n` +
         `${pe('🎯')} <b>O‘yin:</b>\n` +
         `/game — Yangi o‘yin\n/vsgame — Jamoaviy o‘yin\n/sgame — Almashuvchi rollar\n/ngame — Bitta nik bilan\n/startgame — Boshlash\n/extend — Vaqtni uzaytirish\n/stop — To‘xtatish\n/roles — Rollar ro‘yxati\n\n` +
         `${pe('💎')} <b>Profil va Iqtisodiyot:</b>\n` +
@@ -856,8 +861,8 @@ module.exports = function registerCommands(bot) {
   });
 
   // Register Economy, Giveaways & Admin Panel modules
-  registerEconomyCommands(bot);
-  registerAdminPanel(bot);
+  registerEconomyCommands(bot, brand);
+  registerAdminPanel(bot, brand, botRegistry);
 };
 
 module.exports.BOT_COMMANDS = BOT_COMMANDS;

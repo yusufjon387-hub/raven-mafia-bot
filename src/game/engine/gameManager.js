@@ -10,27 +10,45 @@ const CODENAMES = [
   'Buzilgan Soat', 'Muzli Shamol', 'Xazina Izlovchi', 'Tungi Qo‘ng‘iroq',
 ];
 
-function getGame(id) {
-  return getData().games[String(id)] || null;
+function resolveGameKey(chatId, botKey = null) {
+  const raw = String(chatId);
+  if (raw.includes(':')) return raw;
+  const games = getData().games;
+  if (botKey) {
+    const scoped = `${botKey}:${raw}`;
+    if (games[scoped] || !games[raw]) return scoped;
+  }
+  return raw;
+}
+
+function getGame(id, botKey = null) {
+  const games = getData().games;
+  if (botKey) {
+    const scoped = games[`${botKey}:${id}`];
+    if (scoped) return scoped;
+  }
+  return games[String(id)] || null;
 }
 
 function getAllActiveGames() {
   return Object.values(getData().games).filter((g) => g && g.status !== 'finished');
 }
 
-function createGame(chat, user, mode = 'classic') {
+function createGame(chat, user, mode = 'classic', botKey = 'raven') {
   const data = getData();
-  const id = String(chat.id);
-  const existing = data.games[id];
+  const gameKey = `${botKey}:${chat.id}`;
+  const existing = data.games[gameKey];
   if (existing && existing.status !== 'finished') {
     return { ok: false, reason: 'exists', game: existing };
   }
   ensureGroup(chat);
   ensureUser(user);
-  const grp = data.groups[id];
+  const grp = data.groups[String(chat.id)];
   const regSec = grp?.settings?.regSec || data.settings.defaultRegSec || 90;
 
-  data.games[id] = {
+  data.games[gameKey] = {
+    gameKey,
+    botKey,
     chatId: Number(chat.id),
     chatTitle: chat.title || 'Guruh',
     host: Number(user.id),
@@ -48,13 +66,13 @@ function createGame(chat, user, mode = 'classic') {
     log: [],
   };
 
-  addPlayer(chat.id, user);
+  addPlayer(gameKey, user);
   save();
-  return { ok: true, game: data.games[id] };
+  return { ok: true, game: data.games[gameKey] };
 }
 
-function addPlayer(chatId, user) {
-  const g = getGame(chatId);
+function addPlayer(idOrKey, user, botKey = null) {
+  const g = getGame(idOrKey, botKey);
   if (!g || g.status !== 'waiting') return 'no_game';
   const uid = String(user.id);
   if (g.players[uid]) return 'joined';
@@ -77,20 +95,20 @@ function addPlayer(chatId, user) {
   return 'success';
 }
 
-function joinGame(id, user) {
-  return addPlayer(id, user);
+function joinGame(id, user, botKey = null) {
+  return addPlayer(id, user, botKey);
 }
 
-function leaveGame(id, userId) {
-  const g = getGame(id);
+function leaveGame(id, userId, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'waiting' || !g.players[String(userId)]) return false;
   delete g.players[String(userId)];
   save();
   return true;
 }
 
-function extendRegistration(id, addSec = 30) {
-  const g = getGame(id);
+function extendRegistration(id, addSec = 30, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'waiting') return null;
   g.regEndsAt = Math.max(Date.now(), g.regEndsAt || Date.now()) + addSec * 1000;
   save();
@@ -110,9 +128,9 @@ function displayName(g, p) {
   return g.mode === 'nick' ? (p.codename || p.name) : p.name;
 }
 
-function setTimer(id, fn, ms) {
-  clearTimer(id);
-  const key = String(id);
+function setTimer(id, fn, ms, botKey = null) {
+  const key = resolveGameKey(id, botKey);
+  clearTimer(key);
   const t = setTimeout(() => {
     timers.delete(key);
     try {
@@ -125,8 +143,8 @@ function setTimer(id, fn, ms) {
   timers.set(key, t);
 }
 
-function clearTimer(id) {
-  const key = String(id);
+function clearTimer(id, botKey = null) {
+  const key = resolveGameKey(id, botKey);
   const t = timers.get(key);
   if (t) clearTimeout(t);
   timers.delete(key);
@@ -215,11 +233,12 @@ function swapRolesIfNeeded(g) {
   return true;
 }
 
-function startGame(id) {
-  const g = getGame(id);
+function startGame(id, botKey = null) {
+  const g = getGame(id, botKey);
+  if (!g) return false;
   const data = getData();
-  const minPlayers = data.groups[String(id)]?.settings?.minPlayers || data.settings.minPlayers || 4;
-  if (!g || g.status !== 'waiting' || alive(g).length < minPlayers) return false;
+  const minPlayers = data.groups[String(g.chatId)]?.settings?.minPlayers || data.settings.minPlayers || 4;
+  if (g.status !== 'waiting' || alive(g).length < minPlayers) return false;
   assignRoles(g);
   g.status = 'night';
   g.day = 1;
@@ -230,8 +249,8 @@ function startGame(id) {
   return true;
 }
 
-function action(id, actorId, targetId, mode) {
-  const g = getGame(id);
+function action(id, actorId, targetId, mode, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'night') return 'phase';
   const a = player(g, actorId);
   const t = player(g, targetId);
@@ -243,8 +262,8 @@ function action(id, actorId, targetId, mode) {
   return 'ok';
 }
 
-function vote(id, actorId, targetId) {
-  const g = getGame(id);
+function vote(id, actorId, targetId, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'day') return 'phase';
   const a = player(g, actorId);
   const t = player(g, targetId);
@@ -254,11 +273,11 @@ function vote(id, actorId, targetId) {
   return 'ok';
 }
 
-function resolveNight(id) {
-  const g = getGame(id);
+function resolveNight(id, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'night') return null;
   const data = getData();
-  const allowItems = data.groups[String(id)]?.settings?.allowItems !== false;
+  const allowItems = data.groups[String(g.chatId)]?.settings?.allowItems !== false;
   const actions = Object.values(g.actions);
   const dead = new Set();
   const protectedSet = new Set();
@@ -358,11 +377,11 @@ function resolveNight(id) {
   };
 }
 
-function resolveVote(id) {
-  const g = getGame(id);
+function resolveVote(id, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'day') return null;
   const data = getData();
-  const allowItems = data.groups[String(id)]?.settings?.allowItems !== false;
+  const allowItems = data.groups[String(g.chatId)]?.settings?.allowItems !== false;
   const counts = {};
   for (const [voterId, target] of Object.entries(g.votes)) {
     const voter = player(g, voterId);
@@ -450,8 +469,8 @@ function rewardGameEnd(g, winnerText) {
   save();
 }
 
-function beginNextNight(id) {
-  const g = getGame(id);
+function beginNextNight(id, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g || g.status !== 'day') return false;
   const winner = checkWinner(g);
   if (winner) {
@@ -469,22 +488,47 @@ function beginNextNight(id) {
   return swapped ? 'swapped' : true;
 }
 
-function finish(id) {
-  const g = getGame(id);
+function finish(id, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g) return false;
   g.status = 'finished';
   g.phaseToken = (g.phaseToken || 1) + 1;
-  clearTimer(id);
+  clearTimer(g.gameKey || id, botKey);
   save();
   return true;
 }
 
-function setLobbyMsg(id, mid) {
-  const g = getGame(id);
+function setLobbyMsg(id, mid, botKey = null) {
+  const g = getGame(id, botKey);
   if (!g) return false;
   g.lobbyMsgId = mid;
   save();
   return true;
+}
+
+function scope(botKey) {
+  return {
+    getGame: (id) => getGame(id, botKey),
+    createGame: (chat, user, mode) => createGame(chat, user, mode, botKey),
+    joinGame: (id, user) => joinGame(id, user, botKey),
+    leaveGame: (id, userId) => leaveGame(id, userId, botKey),
+    extendRegistration: (id, addSec) => extendRegistration(id, addSec, botKey),
+    alive,
+    player,
+    displayName,
+    startGame: (id) => startGame(id, botKey),
+    action: (id, actorId, targetId, mode) => action(id, actorId, targetId, mode, botKey),
+    vote: (id, actorId, targetId) => vote(id, actorId, targetId, botKey),
+    resolveNight: (id) => resolveNight(id, botKey),
+    resolveVote: (id) => resolveVote(id, botKey),
+    beginNextNight: (id) => beginNextNight(id, botKey),
+    checkWinner,
+    rewardGameEnd,
+    finish: (id) => finish(id, botKey),
+    setTimer: (id, fn, ms) => setTimer(id, fn, ms, botKey),
+    clearTimer: (id) => clearTimer(id, botKey),
+    setLobbyMsg: (id, mid) => setLobbyMsg(id, mid, botKey),
+  };
 }
 
 module.exports = {
@@ -509,4 +553,5 @@ module.exports = {
   setTimer,
   clearTimer,
   setLobbyMsg,
+  scope,
 };

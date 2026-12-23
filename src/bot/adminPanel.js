@@ -160,7 +160,7 @@ function renderUserCard(u) {
   return { text, kb };
 }
 
-function registerAdminPanel(bot) {
+function registerAdminPanel(bot, brand = { key: 'raven', title: 'Raven Mafia', upper: 'RAVEN MAFIA', emoji: '🖤' }, botRegistry = null) {
   bot.command('admin', async (ctx) => {
     if (!isAdmin(ctx.from?.id)) {
       return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Sizda admin huquqi yo‘q.`);
@@ -561,10 +561,12 @@ function registerAdminPanel(bot) {
     const games = E.getAllActiveGames();
     const kb = new InlineKeyboard();
     for (const g of games.slice(0, 10)) {
+      const tag = (g.botKey || 'raven').toUpperCase();
+      const key = g.gameKey || String(g.chatId);
       kb.add(
         btn(
-          `${g.chatTitle.slice(0, 18)} (${Object.keys(g.players).length}) 🛑`,
-          `adm:stopgame:${g.chatId}`,
+          `[${tag}] ${g.chatTitle.slice(0, 14)} (${Object.keys(g.players).length}) 🛑`,
+          `adm:stopgame:${key}`,
           '🎯',
           'danger'
         )
@@ -580,16 +582,21 @@ function registerAdminPanel(bot) {
     );
   });
 
-  bot.callbackQuery(/^adm:stopgame:(-?\d+)$/, async (ctx) => {
+  bot.callbackQuery(/^adm:stopgame:(.+)$/, async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return answerCb(ctx, 'Ruxsat yo‘q', true);
-    const cid = Number(ctx.match[1]);
-    E.finish(cid);
+    const key = ctx.match[1];
+    const g = E.getGame(key);
+    const cid = g ? g.chatId : Number(key);
+    const targetApi = (g && botRegistry?.get(g.botKey)?.api) || ctx.api;
+    E.finish(key);
     await answerCb(ctx, 'O‘yin to‘xtatildi 🏁');
-    await sendHtml(ctx.api, cid, `${pe('🏁')} O‘yin bot administratori tomonidan yakunlandi.`).catch(() => {});
+    await sendHtml(targetApi, cid, `${pe('🏁')} O‘yin bot administratori tomonidan yakunlandi.`).catch(() => {});
     const games = E.getAllActiveGames();
     const kb = new InlineKeyboard();
-    for (const g of games.slice(0, 10)) {
-      kb.add(btn(`${g.chatTitle.slice(0, 18)} (${Object.keys(g.players).length})`, `adm:stopgame:${g.chatId}`, '🛑', 'danger')).row();
+    for (const gm of games.slice(0, 10)) {
+      const tag = (gm.botKey || 'raven').toUpperCase();
+      const gKey = gm.gameKey || String(gm.chatId);
+      kb.add(btn(`[${tag}] ${gm.chatTitle.slice(0, 14)} (${Object.keys(gm.players).length})`, `adm:stopgame:${gKey}`, '🛑', 'danger')).row();
     }
     kb.add(btn('Orqaga', 'adm:home', '🚪'));
     await editHtml(
@@ -996,8 +1003,8 @@ function registerAdminPanel(bot) {
     await answerCb(ctx, 'Zaxira nusxa tayyorlanmoqda...');
     saveSync();
     try {
-      await ctx.api.sendDocument(ctx.chat.id, new InputFile(FILE_PATH, `raven-backup-${Date.now()}.json`), {
-        caption: '💾 Raven Mafia — To‘liq baza zaxira nusxasi',
+      await ctx.api.sendDocument(ctx.chat.id, new InputFile(FILE_PATH, `${brand.key}-backup-${Date.now()}.json`), {
+        caption: `💾 ${brand.title} — To‘liq baza zaxira nusxasi`,
       });
     } catch (e) {
       await sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Zaxira nusxa yuborishda xatolik: ${esc(e.message)}`);

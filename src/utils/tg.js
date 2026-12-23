@@ -111,8 +111,8 @@ async function runConcurrent(items, limit, worker) {
 
 const lobbyDebounce = new Map();
 
-function scheduleLobbyEdit(api, chatId, renderFn, delayMs = 700) {
-  const key = String(chatId);
+function scheduleLobbyEdit(api, chatId, renderFn, delayMs = 700, botKey = 'default') {
+  const key = `${botKey}:${chatId}`;
   const existing = lobbyDebounce.get(key);
   if (existing) clearTimeout(existing);
   const t = setTimeout(async () => {
@@ -125,8 +125,8 @@ function scheduleLobbyEdit(api, chatId, renderFn, delayMs = 700) {
   lobbyDebounce.set(key, t);
 }
 
-function clearLobbyEdit(chatId) {
-  const key = String(chatId);
+function clearLobbyEdit(chatId, botKey = 'default') {
+  const key = `${botKey}:${chatId}`;
   const t = lobbyDebounce.get(key);
   if (t) clearTimeout(t);
   lobbyDebounce.delete(key);

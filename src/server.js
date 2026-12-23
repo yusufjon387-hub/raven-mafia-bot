@@ -5,7 +5,7 @@ const { getData } = require('./database/database');
 const ROLES = require('./game/roles/roles');
 const E = require('./game/engine/gameManager');
 
-function renderWebAppHtml() {
+function renderWebAppHtml(botStatuses = []) {
   const data = getData();
   const users = Object.keys(data.users).length;
   const groups = Object.keys(data.groups).length;
@@ -20,6 +20,12 @@ function renderWebAppHtml() {
     })
     .join('');
 
+  const botsBadge = botStatuses.length
+    ? botStatuses
+        .map((b) => `<span style="display:inline-block;margin:4px 6px 0 0;padding:4px 10px;border-radius:999px;background:#1e293b;font-size:12px;">${b.emoji || '🤖'} @${String(b.username || b.key).replace(/[<>&"]/g, '')}</span>`)
+        .join('')
+    : '';
+
   const roleCards = ROLES.map(
     (r) =>
       `<div class="role ${r.team}"><b>${r.emoji} ${r.name}</b><span>${r.team.toUpperCase()}</span><p>${r.desc}</p></div>`
@@ -30,7 +36,7 @@ function renderWebAppHtml() {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>Raven Mafia — suga.app</title>
+<title>Raven & Almex Mafia — suga.app</title>
 <style>
   body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b0f17; color:#e6edf3; padding:20px; }
   .wrap { max-width:860px; margin:0 auto; }
@@ -53,8 +59,9 @@ function renderWebAppHtml() {
 <body>
 <div class="wrap">
   <div class="hero">
-    <h1>🖤 Raven Mafia Bot</h1>
+    <h1>🖤 Raven & 👑 Almex Mafia</h1>
     <div>suga.app serverida barqaror ishlayotgan tezkor Mafia ekotizimi.</div>
+    ${botsBadge ? `<div style="margin-top:8px;">${botsBadge}</div>` : ''}
     <div class="stats">
       <div class="stat"><b>${users}</b>Foydalanuvchilar</div>
       <div class="stat"><b>${groups}</b>Guruhlar</div>
@@ -75,18 +82,27 @@ function renderWebAppHtml() {
 </html>`;
 }
 
-function startServer(bot) {
-  const handleWebhook =
-    bot && config.webhookUrl
-      ? webhookCallback(bot, 'http', { secretToken: config.webhookSecret })
-      : null;
+function startServer(botsInput = null, botStatuses = []) {
+  const webhookHandlers = new Map();
+
+  if (config.webhookUrl && botsInput) {
+    if (botsInput instanceof Map) {
+      for (const [key, botInst] of botsInput.entries()) {
+        const handler = webhookCallback(botInst, 'http', { secretToken: config.webhookSecret });
+        webhookHandlers.set(`/webhook/${key}`, handler);
+        if (!webhookHandlers.has('/webhook')) webhookHandlers.set('/webhook', handler);
+      }
+    } else {
+      webhookHandlers.set('/webhook', webhookCallback(botsInput, 'http', { secretToken: config.webhookSecret }));
+    }
+  }
 
   const server = http.createServer(async (req, res) => {
     const urlPath = (req.url || '/').split('?')[0];
 
-    if (req.method === 'POST' && urlPath === '/webhook' && handleWebhook) {
+    if (req.method === 'POST' && webhookHandlers.has(urlPath)) {
       try {
-        await handleWebhook(req, res);
+        await webhookHandlers.get(urlPath)(req, res);
       } catch (err) {
         console.error('Webhook error:', err.message);
         if (!res.headersSent) {
@@ -106,6 +122,7 @@ function startServer(bot) {
           app: config.appName,
           domain: config.domain,
           uptimeSec: Math.floor(process.uptime()),
+          bots: botStatuses,
           users: Object.keys(data.users).length,
           groups: Object.keys(data.groups).length,
           activeGames: E.getAllActiveGames().length,
@@ -117,7 +134,7 @@ function startServer(bot) {
 
     if (urlPath === '/app') {
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      res.end(renderWebAppHtml());
+      res.end(renderWebAppHtml(botStatuses));
       return;
     }
 
