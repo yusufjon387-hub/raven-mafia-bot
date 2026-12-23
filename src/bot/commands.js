@@ -158,6 +158,34 @@ module.exports = function registerCommands(
     return next();
   });
 
+  async function cleanupOldLobby(chatId, extraMsgId = null) {
+    const grp = getData().groups[String(chatId)];
+    const storedId = grp?.lastLobbyMsgIds?.[brand.key];
+    const ids = [...new Set([extraMsgId, storedId].filter(Boolean))];
+    for (const mid of ids) {
+      try { await bot.api.unpinChatMessage(chatId, mid); } catch {}
+      try { await bot.api.deleteMessage(chatId, mid); } catch {}
+    }
+    if (grp?.lastLobbyMsgIds?.[brand.key]) {
+      delete grp.lastLobbyMsgIds[brand.key];
+      save();
+    }
+  }
+
+  async function pinAndRememberLobby(chatId, msgId) {
+    if (!msgId) return;
+    G.setLobbyMsg(chatId, msgId);
+    const grp = getData().groups[String(chatId)];
+    if (grp) {
+      if (!grp.lastLobbyMsgIds) grp.lastLobbyMsgIds = {};
+      grp.lastLobbyMsgIds[brand.key] = msgId;
+      save();
+    }
+    if (grp?.settings?.pinLobby !== false) {
+      try { await bot.api.pinChatMessage(chatId, msgId, { disable_notification: true }); } catch {}
+    }
+  }
+
   async function refreshLobby(chatId) {
     const g = G.getGame(chatId);
     if (!g || g.status !== 'waiting' || !g.lobbyMsgId) return;
@@ -197,6 +225,7 @@ module.exports = function registerCommands(
 
     if (count < minPlayers) {
       if (fromTimer) {
+        await cleanupOldLobby(chatId, g.lobbyMsgId);
         G.finish(chatId);
         clearLobbyEdit(chatId, brand.key);
         await sendHtml(
@@ -216,6 +245,7 @@ module.exports = function registerCommands(
 
     if (!G.startGame(chatId)) return false;
     clearLobbyEdit(chatId, brand.key);
+    await cleanupOldLobby(chatId, g.lobbyMsgId);
 
     const alivePlayers = G.alive(g);
     const failed = [];
@@ -232,6 +262,7 @@ module.exports = function registerCommands(
     });
 
     if (failed.length) {
+      await cleanupOldLobby(chatId, g.lobbyMsgId);
       G.finish(chatId);
       await sendHtml(
         bot.api,
@@ -377,6 +408,7 @@ module.exports = function registerCommands(
   }
 
   async function announceWinner(chatId, g, winner) {
+    await cleanupOldLobby(chatId, g.lobbyMsgId);
     G.finish(chatId);
     G.rewardGameEnd(g, winner);
     const data = getData();
@@ -508,29 +540,25 @@ module.exports = function registerCommands(
     if (!res.ok) {
       const g = res.game;
       if (g.status === 'waiting') {
+        await cleanupOldLobby(ctx.chat.id, g.lobbyMsgId);
         const m = await sendHtml(
           ctx.api,
           ctx.chat.id,
           `${lobbyText(g)}\n\n${pe('🚀')} Boshlash uchun /start yozing.`,
           { reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id) }
         );
-        if (m) G.setLobbyMsg(ctx.chat.id, m.message_id);
+        if (m) await pinAndRememberLobby(ctx.chat.id, m.message_id);
         return;
       }
       return sendHtml(ctx.api, ctx.chat.id, activeGameText(g));
     }
 
     const g = res.game;
+    await cleanupOldLobby(ctx.chat.id);
     const m = await sendHtml(ctx.api, ctx.chat.id, lobbyText(g), {
       reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id),
     });
-    if (m) {
-      G.setLobbyMsg(ctx.chat.id, m.message_id);
-      const grp = getData().groups[String(ctx.chat.id)];
-      if (grp?.settings?.pinLobby !== false) {
-        try { await ctx.api.pinChatMessage(ctx.chat.id, m.message_id, { disable_notification: true }); } catch {}
-      }
-    }
+    if (m) await pinAndRememberLobby(ctx.chat.id, m.message_id);
 
     const regMs = Math.max(15000, (g.regEndsAt || Date.now() + 90000) - Date.now());
     G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id, null, true), regMs);
@@ -616,8 +644,13 @@ module.exports = function registerCommands(
   bot.command(['stop', 'endgame'], async (ctx) => {
     const g = G.getGame(ctx.chat.id);
     if (!g || g.status === 'finished') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Faol o‘yin topilmadi.`);
-    const can = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
+    const can =
+      g.host === ctx.from.id ||
+      isAdmin(ctx.from.id) ||
+      ctx.senderChat?.id === ctx.chat.id ||
+      (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
     if (!can) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki admin to‘xtata oladi.`);
+    await cleanupOldLobby(ctx.chat.id, g.lobbyMsgId);
     G.finish(ctx.chat.id);
     clearLobbyEdit(ctx.chat.id, brand.key);
     await sendHtml(ctx.api, ctx.chat.id, `${pe('🏁')} O‘yin to‘xtatildi.`);
