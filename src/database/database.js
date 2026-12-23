@@ -23,7 +23,7 @@ const DEFAULT_SETTINGS = {
   maintenance: false,
   webAppUrl: config.publicUrl ? `${config.publicUrl}/app` : 'https://suga.app/app',
   newsChannel: 'https://t.me/RavenMafiaNews',
-  ownerUsername: String(process.env.OWNER_USERNAME || 'usz_orginal').replace(/^@/, ''),
+  ownerUsername: String(process.env.OWNER_USERNAME || 'uzs_orginal').replace(/^@/, ''),
   minPlayers: 4,
   defaultRegSec: 90,
   defaultNightSec: 45,
