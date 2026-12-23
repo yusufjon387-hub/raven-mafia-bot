@@ -161,7 +161,14 @@ module.exports = function registerCommands(
   async function cleanupOldLobby(chatId, extraMsgId = null) {
     const grp = getData().groups[String(chatId)];
     const storedId = grp?.lastLobbyMsgIds?.[brand.key];
-    const ids = [...new Set([extraMsgId, storedId].filter(Boolean))];
+    let livePinnedId = null;
+    try {
+      const chatInfo = await bot.api.getChat(chatId);
+      if (chatInfo?.pinned_message?.from?.id === bot.botInfo?.id) {
+        livePinnedId = chatInfo.pinned_message.message_id;
+      }
+    } catch {}
+    const ids = [...new Set([extraMsgId, storedId, livePinnedId].filter(Boolean))];
     for (const mid of ids) {
       try { await bot.api.unpinChatMessage(chatId, mid); } catch {}
       try { await bot.api.deleteMessage(chatId, mid); } catch {}
@@ -540,15 +547,32 @@ module.exports = function registerCommands(
     if (!res.ok) {
       const g = res.game;
       if (g.status === 'waiting') {
-        await cleanupOldLobby(ctx.chat.id, g.lobbyMsgId);
-        const m = await sendHtml(
+        const grp = getData().groups[String(ctx.chat.id)];
+        const players = Object.values(g.players);
+        const list = players
+          .map((p) => mention(p.id, G.displayName(g, p)))
+          .join(', ');
+        const kb = new InlineKeyboard();
+        if (g.lobbyMsgId) {
+          const msgUrl = grp?.username
+            ? `https://t.me/${grp.username}/${g.lobbyMsgId}`
+            : `https://t.me/c/${String(ctx.chat.id).replace('-100', '')}/${g.lobbyMsgId}`;
+          kb.add(urlBtn('Boshlangan o‘yinga o‘tish', msgUrl, '🎲')).row();
+        }
+        kb.add(urlBtn('O‘yinga qo‘shilish', `https://t.me/${ctx.me.username}?start=join_${ctx.chat.id}`, '🎮'));
+        return sendHtml(
           ctx.api,
           ctx.chat.id,
-          `${lobbyText(g)}\n\n${pe('🚀')} Boshlash uchun /start yozing.`,
-          { reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id) }
+          `${pe('🎯')} <b>Ro‘yxatga olish allaqachon boshlangan!</b>\n\n` +
+            `Ro‘yxatdan o‘tgan o‘yinchilar (${players.length}):\n${list}\n\n` +
+            `${pe('🚀')} Boshlash uchun /start yozing.`,
+          {
+            reply_markup: kb,
+            ...(g.lobbyMsgId
+              ? { reply_parameters: { message_id: g.lobbyMsgId, allow_sending_without_reply: true } }
+              : {}),
+          }
         );
-        if (m) await pinAndRememberLobby(ctx.chat.id, m.message_id);
-        return;
       }
       return sendHtml(ctx.api, ctx.chat.id, activeGameText(g));
     }
