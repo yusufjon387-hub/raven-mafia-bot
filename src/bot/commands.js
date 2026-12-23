@@ -39,7 +39,7 @@ const BOT_COMMANDS = [
   { command: 'roles', description: 'O‘yin rollarini ko‘rish' },
   { command: 'stop', description: 'O‘yinni to‘xtatish' },
   { command: 'leave', description: 'O‘yindan chiqish' },
-  { command: 'extend', description: 'Vaqtni uzaytirish' },
+  { command: 'extend', description: 'Vaqtni uzaytirish (daqiqa)' },
   { command: 'profile', description: 'Profilingizni ko‘rish' },
   { command: 'shop', description: 'Do‘kon (buyumlar)' },
   { command: 'top', description: 'Guruh reytingi' },
@@ -547,32 +547,12 @@ module.exports = function registerCommands(
     if (!res.ok) {
       const g = res.game;
       if (g.status === 'waiting') {
-        const grp = getData().groups[String(ctx.chat.id)];
-        const players = Object.values(g.players);
-        const list = players
-          .map((p) => mention(p.id, G.displayName(g, p)))
-          .join(', ');
-        const kb = new InlineKeyboard();
-        if (g.lobbyMsgId) {
-          const msgUrl = grp?.username
-            ? `https://t.me/${grp.username}/${g.lobbyMsgId}`
-            : `https://t.me/c/${String(ctx.chat.id).replace('-100', '')}/${g.lobbyMsgId}`;
-          kb.add(urlBtn('Boshlangan o‘yinga o‘tish', msgUrl, '🎲')).row();
-        }
-        kb.add(urlBtn('O‘yinga qo‘shilish', `https://t.me/${ctx.me.username}?start=join_${ctx.chat.id}`, '🎮'));
-        return sendHtml(
-          ctx.api,
-          ctx.chat.id,
-          `${pe('🎯')} <b>Ro‘yxatga olish allaqachon boshlangan!</b>\n\n` +
-            `Ro‘yxatdan o‘tgan o‘yinchilar (${players.length}):\n${list}\n\n` +
-            `${pe('🚀')} Boshlash uchun /start yozing.`,
-          {
-            reply_markup: kb,
-            ...(g.lobbyMsgId
-              ? { reply_parameters: { message_id: g.lobbyMsgId, allow_sending_without_reply: true } }
-              : {}),
-          }
-        );
+        await cleanupOldLobby(ctx.chat.id, g.lobbyMsgId);
+        const m = await sendHtml(ctx.api, ctx.chat.id, lobbyText(g), {
+          reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id),
+        });
+        if (m) await pinAndRememberLobby(ctx.chat.id, m.message_id);
+        return;
       }
       return sendHtml(ctx.api, ctx.chat.id, activeGameText(g));
     }
@@ -635,12 +615,17 @@ module.exports = function registerCommands(
   bot.command('extend', async (ctx) => {
     const g = G.getGame(ctx.chat.id);
     if (!g || g.status !== 'waiting') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Faol ro‘yxat topilmadi.`);
-    const addSec = Math.min(120, Math.max(15, Number(String(ctx.match || '').trim() || 30)));
+    const raw = String(ctx.match || '').trim();
+    const mins = raw === '' ? 1 : Number(raw);
+    if (!Number.isFinite(mins) || mins <= 0) {
+      return sendHtml(ctx.api, ctx.chat.id, `${pe('📅')} Foydalanish: <code>/extend &lt;daqiqa&gt;</code> (masalan: <code>/extend 5</code>)`);
+    }
+    const addSec = Math.max(1, Math.round(mins * 60));
     const newEnd = G.extendRegistration(ctx.chat.id, addSec);
     if (newEnd) {
       G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id, null, true), Math.max(5000, newEnd - Date.now()));
       scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 200, brand.key);
-      await sendHtml(ctx.api, ctx.chat.id, `${pe('📅')} Ro‘yxat vaqti <b>+${addSec} soniya</b>ga uzaytirildi!`);
+      await sendHtml(ctx.api, ctx.chat.id, `${pe('📅')} Ro‘yxat vaqti <b>+${fmtNum(mins)} daqiqa</b>ga uzaytirildi!`);
     }
   });
 

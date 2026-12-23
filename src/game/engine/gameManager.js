@@ -128,19 +128,42 @@ function displayName(g, p) {
   return g.mode === 'nick' ? (p.codename || p.name) : p.name;
 }
 
+const MAX_TIMEOUT_MS = 2147483647;
+
 function setTimer(id, fn, ms, botKey = null) {
   const key = resolveGameKey(id, botKey);
   clearTimer(key);
-  const t = setTimeout(() => {
-    timers.delete(key);
-    try {
-      fn();
-    } catch (e) {
-      console.error('Timer error:', e);
+  const targetAt = Date.now() + Math.max(0, Number(ms) || 0);
+
+  const scheduleStep = () => {
+    const remaining = targetAt - Date.now();
+    if (remaining <= 0) {
+      timers.delete(key);
+      try {
+        fn();
+      } catch (e) {
+        console.error('Timer error:', e);
+      }
+      return;
     }
-  }, ms);
-  if (t.unref) t.unref();
-  timers.set(key, t);
+    const chunk = Math.min(remaining, MAX_TIMEOUT_MS);
+    const t = setTimeout(() => {
+      if (targetAt - Date.now() > 0) {
+        scheduleStep();
+        return;
+      }
+      timers.delete(key);
+      try {
+        fn();
+      } catch (e) {
+        console.error('Timer error:', e);
+      }
+    }, chunk);
+    if (t.unref) t.unref();
+    timers.set(key, t);
+  };
+
+  scheduleStep();
 }
 
 function clearTimer(id, botKey = null) {
