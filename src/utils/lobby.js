@@ -1,4 +1,3 @@
-const { pe } = require('../config/emojis');
 const { esc } = require('./tg');
 
 const MODE_LABELS = {
@@ -11,18 +10,14 @@ const MODE_LABELS = {
 function lobbyText(g) {
   const players = Object.values(g.players);
   const list = players
-    .map((p, i) => `${i + 1}. <a href="tg://user?id=${p.id}"><b>${esc(g.mode === 'nick' ? p.codename : p.name)}</b></a>`)
-    .join('\n');
-  const rem = Math.max(0, Math.ceil(((g.regEndsAt || Date.now()) - Date.now()) / 1000));
-  const modeName = MODE_LABELS[g.mode] || MODE_LABELS.classic;
+    .map((p) => `<a href="tg://user?id=${p.id}"><b>${esc(g.mode === 'nick' ? p.codename : p.name)}</b></a>`)
+    .join(', ');
 
   return (
-    `${pe('✨')} <b>Ro‘yxatga olish davom etmoqda!</b>\n` +
-    `${pe('🎯')} Rejim: <b>${modeName}</b>\n` +
-    `${pe('📅')} Qolgan vaqt: <b>${rem} soniya</b>\n\n` +
-    `${pe('👥')} <b>Ro‘yxatdan o‘tgan o‘yinchilar (${players.length}):</b>\n` +
+    `🎲 <b>Ro‘yxatga olish davom etmoqda</b>\n` +
+    `Ro‘yxatdan o‘tgan o‘yinchilar:\n\n` +
     (list || 'Hozircha hech kim qo‘shilmagan') +
-    `\n\n${pe('🚀')} Boshlash uchun: /startgame | Uzaytirish: /extend`
+    `\n\nJami: ${players.length}`
   );
 }
 

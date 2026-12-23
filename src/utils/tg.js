@@ -147,6 +147,7 @@ async function checkRequiredChannels(api, userId, channels) {
 }
 
 async function isGroupAdmin(api, chatId, userId, cachedAdmins = null) {
+  if (Number(userId) === 1087968824) return true;
   if (Array.isArray(cachedAdmins) && cachedAdmins.includes(Number(userId))) return true;
   try {
     const member = await api.getChatMember(chatId, userId);

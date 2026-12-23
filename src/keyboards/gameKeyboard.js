@@ -3,10 +3,7 @@ const { urlBtn, btn } = require('../config/emojis');
 
 function lobbyKeyboard(botUsername, chatId) {
   return new InlineKeyboard()
-    .add(urlBtn('Qo‘shilish', `https://t.me/${botUsername}?start=join_${chatId}`, '🎯', 'success'))
-    .row()
-    .add(btn('Chiqish', `leave_game:${chatId}`, '🚪'))
-    .add(btn('Boshlash', `start_game_btn:${chatId}`, '🚀', 'primary'));
+    .add(urlBtn('O‘yinga qo‘shilish', `https://t.me/${botUsername}?start=join_${chatId}`, '🎮'));
 }
 
 function targetKeyboard(game, prefix) {

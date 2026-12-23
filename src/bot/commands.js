@@ -3,7 +3,7 @@ const E = require('../game/engine/gameManager');
 const ROLES = require('../game/roles/roles');
 const { getRole } = ROLES;
 const { lobbyKeyboard, targetKeyboard } = require('../keyboards/gameKeyboard');
-const { lobbyText } = require('../utils/lobby');
+const { lobbyText, MODE_LABELS } = require('../utils/lobby');
 const { pe, btn, urlBtn, webBtn } = require('../config/emojis');
 const {
   getData,
@@ -166,7 +166,29 @@ module.exports = function registerCommands(
     });
   }
 
-  async function startGameFlow(chatId, actorCtx = null) {
+  function activeGameText(g) {
+    const players = Object.values(g.players);
+    const aliveCount = players.filter((p) => p.alive).length;
+    const phaseLabel =
+      g.status === 'night'
+        ? `${pe('🌙')} <b>${g.day}-tun</b>`
+        : `${pe('☀️')} <b>${g.day}-kun (Muhokama)</b>`;
+    const modeName = MODE_LABELS[g.mode] || MODE_LABELS.classic;
+    const list = players
+      .map((p, i) => `${i + 1}. ${mention(p.id, G.displayName(g, p))} ${p.alive ? pe('🟢') : pe('💣')}`)
+      .join('\n');
+
+    return (
+      `${pe('🎯')} <b>Boshlangan o‘yin davom etmoqda!</b>\n\n` +
+      `Holat: ${phaseLabel}\n` +
+      `Rejim: <b>${esc(modeName)}</b>\n` +
+      `Tiriklar: <b>${aliveCount} / ${players.length}</b>\n\n` +
+      `${pe('👥')} <b>O‘yinchilar:</b>\n${list}\n\n` +
+      `To‘xtatish uchun: /stop`
+    );
+  }
+
+  async function startGameFlow(chatId, actorCtx = null, fromTimer = false) {
     const g = G.getGame(chatId);
     if (!g || g.status !== 'waiting') return false;
     const data = getData();
@@ -174,13 +196,21 @@ module.exports = function registerCommands(
     const count = Object.keys(g.players).length;
 
     if (count < minPlayers) {
-      G.finish(chatId);
-      clearLobbyEdit(chatId, brand.key);
-      await sendHtml(
-        bot.api,
-        chatId,
-        `${pe('🛑')} O‘yinchilar yetarli emas (<b>${count}/${minPlayers}</b>). O‘yin bekor qilindi.`
-      );
+      if (fromTimer) {
+        G.finish(chatId);
+        clearLobbyEdit(chatId, brand.key);
+        await sendHtml(
+          bot.api,
+          chatId,
+          `${pe('🛑')} O‘yinchilar yetarli emas (<b>${count}/${minPlayers}</b>). O‘yin bekor qilindi.`
+        );
+      } else {
+        await sendHtml(
+          bot.api,
+          chatId,
+          `${pe('🛑')} O‘yinchilar yetarli emas (<b>${count}/${minPlayers}</b>). Kamida <b>${minPlayers}</b> ta o‘yinchi qo‘shilishi kerak!`
+        );
+      }
       return false;
     }
 
@@ -409,9 +439,16 @@ module.exports = function registerCommands(
     if (ctx.chat.type !== 'private') {
       const g = G.getGame(ctx.chat.id);
       if (g && g.status === 'waiting') {
-        const canStart = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
+        const canStart =
+          g.host === ctx.from.id ||
+          isAdmin(ctx.from.id) ||
+          ctx.senderChat?.id === ctx.chat.id ||
+          (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
         if (!canStart) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki admin boshlashi mumkin.`);
-        return startGameFlow(ctx.chat.id, ctx);
+        return startGameFlow(ctx.chat.id, ctx, false);
+      }
+      if (g && (g.status === 'night' || g.status === 'day')) {
+        return sendHtml(ctx.api, ctx.chat.id, activeGameText(g));
       }
       return sendHtml(
         ctx.api,
@@ -471,16 +508,16 @@ module.exports = function registerCommands(
     if (!res.ok) {
       const g = res.game;
       if (g.status === 'waiting') {
-        if (g.lobbyMsgId) {
-          try { await ctx.api.deleteMessage(ctx.chat.id, g.lobbyMsgId); } catch {}
-        }
-        const m = await sendHtml(ctx.api, ctx.chat.id, lobbyText(g), {
-          reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id),
-        });
+        const m = await sendHtml(
+          ctx.api,
+          ctx.chat.id,
+          `${lobbyText(g)}\n\n${pe('🚀')} Boshlash uchun /start yozing.`,
+          { reply_markup: lobbyKeyboard(ctx.me.username, ctx.chat.id) }
+        );
         if (m) G.setLobbyMsg(ctx.chat.id, m.message_id);
         return;
       }
-      return sendHtml(ctx.api, ctx.chat.id, `${pe('🎯')} Guruhda faol o‘yin ketmoqda! To‘xtatish uchun /stop bosing.`);
+      return sendHtml(ctx.api, ctx.chat.id, activeGameText(g));
     }
 
     const g = res.game;
@@ -496,7 +533,7 @@ module.exports = function registerCommands(
     }
 
     const regMs = Math.max(15000, (g.regEndsAt || Date.now() + 90000) - Date.now());
-    G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), regMs);
+    G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id, null, true), regMs);
   }
 
   bot.command(['game', 'mafia'], (ctx) => handleCreateGame(ctx, 'classic'));
@@ -549,7 +586,7 @@ module.exports = function registerCommands(
     const addSec = Math.min(120, Math.max(15, Number(String(ctx.match || '').trim() || 30)));
     const newEnd = G.extendRegistration(ctx.chat.id, addSec);
     if (newEnd) {
-      G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id), Math.max(5000, newEnd - Date.now()));
+      G.setTimer(ctx.chat.id, () => startGameFlow(ctx.chat.id, null, true), Math.max(5000, newEnd - Date.now()));
       scheduleLobbyEdit(bot.api, ctx.chat.id, () => refreshLobby(ctx.chat.id), 200, brand.key);
       await sendHtml(ctx.api, ctx.chat.id, `${pe('📅')} Ro‘yxat vaqti <b>+${addSec} soniya</b>ga uzaytirildi!`);
     }
@@ -567,9 +604,13 @@ module.exports = function registerCommands(
   bot.command('startgame', async (ctx) => {
     const g = G.getGame(ctx.chat.id);
     if (!g || g.status !== 'waiting') return sendHtml(ctx.api, ctx.chat.id, `${pe('😕')} Kutilayotgan o‘yin yo‘q.`);
-    const can = g.host === ctx.from.id || isAdmin(ctx.from.id) || (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
+    const can =
+      g.host === ctx.from.id ||
+      isAdmin(ctx.from.id) ||
+      ctx.senderChat?.id === ctx.chat.id ||
+      (await isGroupAdmin(ctx.api, ctx.chat.id, ctx.from.id));
     if (!can) return sendHtml(ctx.api, ctx.chat.id, `${pe('🛑')} Faqat tashkilotchi yoki guruh admini boshlaydi.`);
-    await startGameFlow(ctx.chat.id, ctx);
+    await startGameFlow(ctx.chat.id, ctx, false);
   });
 
   bot.command(['stop', 'endgame'], async (ctx) => {
